@@ -162,7 +162,7 @@
             notification.title = NSLocalizedString(@"Update available", nil);
             notification.subtitle = [NSString stringWithFormat: @"%@ %@",
                                      NSLocalizedString(@"ID-software", nil), _available];
-            notification.informativeText = NSLocalizedString(@"https://www.id.ee/en/article/id-software-versions-info-release-notes/", nil);
+            notification.informativeText = NSLocalizedString(@"https://www.id.ee/en/id-software/general-information/id-software-versions-info", nil);
             notification.soundName = NSUserNotificationDefaultSoundName;
             notification.contentImage = [[NSImage alloc] initWithContentsOfFile:
                                          [self.bundle pathForResource:@"Icon" ofType:@"icns"]];

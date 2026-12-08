@@ -113,8 +113,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Changelog: &lt;a href=&quot;https://www.id.ee/en/article/id-software-versions-info-release-notes/&quot;&gt;www.id.ee&lt;/a&gt;</source>
-        <translation>Muudatuste ajalugu: &lt;a href=&quot;https://www.id.ee/artikkel/id-tarkvara-versioonide-info-release-notes/&quot;&gt;www.id.ee&lt;/a&gt;</translation>
+        <source>Changelog: &lt;a href=&quot;https://www.id.ee/en/id-software/general-information/id-software-versions-info&quot;&gt;www.id.ee&lt;/a&gt;</source>
+        <translation>Muudatuste ajalugu: &lt;a href=&quot;https://www.id.ee/id-tarkvara/uldinfo/id-tarkvara-versioonide-info&quot;&gt;www.id.ee&lt;/a&gt;</translation>
     </message>
     <message>
         <source>Currently installed version:</source>

@@ -1,15 +1,9 @@
 <!-- SPDX-FileCopyrightText: Estonian Information System Authority -->
 <!-- SPDX-License-Identifier: LGPL-2.1-or-later -->
-<?if $(sys.BUILDARCH) = x86 ?>
-  <?define OpenSSLSuffix = "" ?>
-<?else?>
-  <?define OpenSSLSuffix = "-$(sys.BUILDARCH)" ?>
-<?endif?>
-
-<?if $(env.VisualStudioVersion) = "17.0" ?>
+<?if $(env.VisualStudioVersion) = "18.0" ?>
+<?define VCVER = "145" ?>
+<?elseif $(env.VisualStudioVersion) = "17.0" ?>
 <?define VCVER = "143" ?>
-<?elseif $(env.VisualStudioVersion) = "16.0" ?>
-<?define VCVER = "142" ?>
 <?endif?>
 
 <?if $(var.qt_suffix) = "d" ?>
@@ -21,14 +15,14 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package Name="Open-EID Updater $(sys.BUILDARCH)" UpgradeCode="d3aa8bd7-e1e6-46d0-97a6-c9b87d2b830b"
-      Language="1033" Version="!(bind.FileVersion.id_updater.exe)" Codepage="1251" Manufacturer="RIA" InstallerVersion="500">
+      Language="1033" Version="!(bind.FileVersion.id_updater.exe)" Manufacturer="RIA">
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
     <Icon Id="appicon.ico" SourceFile="$(var.appicon)" />
     <Property Id="ARPPRODUCTICON" Value="appicon.ico" />
     <Property Id="AUTO_UPDATE" Value="1" />
     <MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallInitialize" DowngradeErrorMessage=
         "A newer version of [ProductName] is already installed. If you are trying to downgrade, please uninstall the newer version first." />
-    <Launch Condition="Installed OR (VersionNT &gt;= 601)" Message="[ProductName] requires Windows 7 or higher." />
+    <Launch Condition="Installed OR (VersionNT &gt;= 603)" Message="[ProductName] requires Windows 10 or later." />
     <ui:WixUI Id="WixUI_Minimal2" />
 
     <StandardDirectory Id="ProgramFiles6432Folder">
@@ -38,11 +32,9 @@
         <File Source="$(var.VCPATH)\msvcp140_1$(var.qt_suffix).dll" />
         <File Source="$(var.VCPATH)\msvcp140_2$(var.qt_suffix).dll" />
         <File Source="$(var.VCPATH)\vcruntime140$(var.qt_suffix).dll" />
-<?if $(sys.BUILDARCH) != x86 ?>
         <File Source="$(var.VCPATH)\vcruntime140_1$(var.qt_suffix).dll" />
-<?endif?>
-        <File Source="$(var.libs_path)\libcrypto-3$(var.OpenSSLSuffix).dll" />
-        <File Source="$(var.libs_path)\libssl-3$(var.OpenSSLSuffix).dll" />
+        <File Source="$(var.libs_path)\libcrypto-3-$(sys.BUILDARCH).dll" />
+        <File Source="$(var.libs_path)\libssl-3-$(sys.BUILDARCH).dll" />
         <File Name="Qt6Core$(var.qt_suffix).dll" />
         <File Name="Qt6Gui$(var.qt_suffix).dll" />
         <File Name="Qt6Network$(var.qt_suffix).dll" />
@@ -50,10 +42,6 @@
         <File Name="Qt6Svg$(var.qt_suffix).dll" />
         <File Name="Qt6Widgets$(var.qt_suffix).dll" />
         <File Name="Qt6SvgWidgets$(var.qt_suffix).dll" />
-<?if $(sys.BUILDARCH) != arm64 ?>
-        <File Name="D3DCompiler_47.dll" />
-        <File Name="opengl32sw.dll" />
-<?endif?>
         <File Subdirectory="platforms" Source="$(var.qt_path)\..\plugins\platforms\qwindows$(var.qt_suffix).dll" />
         <File Subdirectory="tls" Source="$(var.qt_path)\..\plugins\tls\qopensslbackend$(var.qt_suffix).dll" />
         <File Subdirectory="styles" Source="$(var.qt_path)\..\plugins\styles\qmodernwindowsstyle$(var.qt_suffix).dll" />
