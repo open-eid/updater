@@ -212,7 +212,7 @@ int Application::run()
 	if(!lockFile)
 		return 0;
 
-	if(!Common::startLocalServer(this, [this](const QStringList &args) {
+	if(lockFile->isLocked() && !Common::startLocalServer(this, [this](const QStringList &args) {
 		if(w)
 			w->checkUpdates(args.contains("-autoupdate"_L1), args.contains("-autoclose"_L1));
 	}))
