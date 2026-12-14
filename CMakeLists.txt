@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: Estonian Information System Authority
 # SPDX-License-Identifier: LGPL-2.1-or-later
 
-cmake_minimum_required(VERSION 3.22)
-set(CMAKE_OSX_DEPLOYMENT_TARGET 14.0 CACHE STRING "Minimum OS X deployment version")
+cmake_minimum_required(VERSION 3.31)
+set(CMAKE_OSX_DEPLOYMENT_TARGET 14.4 CACHE STRING "Minimum macOS deployment version")
 project(ID-updater VERSION 3.21.0
 	DESCRIPTION "Open-eID updater application for macOS and Windows"
 	HOMEPAGE_URL https://github.com/open-eid/updater
@@ -111,7 +111,6 @@ if( APPLE )
 		${CMAKE_CURRENT_BINARY_DIR}/id-updater-helper
 		ID_updater.nib
 		${RESOURCE_FILES}
-		prefPane/Icon.icns
 		prefPane/id-updater.m
 	)
 	set_source_files_properties(ID_updater.nib PROPERTIES MACOSX_PACKAGE_LOCATION Resources/Base.lproj)
@@ -119,8 +118,6 @@ if( APPLE )
 	set_target_properties(${PROJECT_NAME} PROPERTIES
 		BUNDLE YES
 		BUNDLE_EXTENSION prefPane
-		RESOURCES prefPane/Icon.icns
-		COMPILE_FLAGS "-Wno-unused-parameter -fobjc-arc -fmodules"
 		XCODE_ATTRIBUTE_WRAPPER_EXTENSION prefPane
 		MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/prefPane/Info.plist.cmake
 		MACOSX_BUNDLE_BUNDLE_NAME ${PROJECT_NAME}
@@ -131,8 +128,9 @@ if( APPLE )
 		MACOSX_BUNDLE_BUNDLE_VERSION ${BUILD_NUMBER}
 		XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "ee.ria.${PROJECT_NAME}"
 	)
+	target_compile_options(${PROJECT_NAME} PRIVATE -Wno-unused-parameter -fobjc-arc -fmodules)
 	target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
-	target_link_libraries(${PROJECT_NAME} ${XAR} ${CMAKE_CURRENT_BINARY_DIR}/libid-updater-lib.a)
+	target_link_libraries(${PROJECT_NAME} PRIVATE ${XAR} ${CMAKE_CURRENT_BINARY_DIR}/libid-updater-lib.a)
 	add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
 		COMMAND cp ${CMAKE_CURRENT_BINARY_DIR}/id-updater-helper $<TARGET_BUNDLE_CONTENT_DIR:${PROJECT_NAME}>/Resources
 	)
@@ -159,7 +157,7 @@ if( APPLE )
 	)
 else()
 	if(NOT EXISTS ${CMAKE_SOURCE_DIR}/common/CMakeLists.txt)
-		message(FATAL_ERROR "cmake submodule directory empty, did you 'git clone --recursive'?")
+		message(FATAL_ERROR "common submodule directory empty, did you 'git clone --recursive'?")
 	endif()
 	file(DOWNLOAD ${CONFIG_URL} ${CMAKE_CURRENT_BINARY_DIR}/config.json)
 	string(REPLACE ".json" ".ecc" ECC_URL ${CONFIG_URL})
@@ -170,7 +168,6 @@ else()
 	find_package(Qt6 6.10.0 REQUIRED COMPONENTS Core Widgets Network LinguistTools)
 
 	add_executable(${PROJECT_NAME} WIN32
-		${SOURCES}
 		Application.cpp
 		idupdater.rc
 		idupdater.ui
@@ -181,14 +178,13 @@ else()
 	)
 	set_target_properties(${PROJECT_NAME} PROPERTIES
 		AUTOMOC TRUE
-		AUTORCC TRUE
 		AUTOUIC TRUE
-		COMPILE_OPTIONS "/guard:cf"
-		LINK_OPTIONS "/guard:cf"
 		INTERPROCEDURAL_OPTIMIZATION YES
 		INTERPROCEDURAL_OPTIMIZATION_DEBUG NO
 	)
 	target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_23)
+	target_compile_options(${PROJECT_NAME} PRIVATE /guard:cf)
+	target_link_options(${PROJECT_NAME} PRIVATE /guard:cf)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE
 		WIN32_LEAN_AND_MEAN
 		UNICODE
@@ -214,10 +210,9 @@ else()
 		set(SSL_PATH "${OPENSSL_ROOT_DIR}/bin")
 	endif()
 	if(NOT EXISTS "${SSL_PATH}")
-		get_filename_component(SSL_PATH "${OPENSSL_INCLUDE_DIR}/../bin" ABSOLUTE)
+		cmake_path(SET SSL_PATH NORMALIZE "${OPENSSL_INCLUDE_DIR}/../bin")
 	endif()
 	set(MSI_FILE "ID-Updater-${VERSION}$ENV{VER_SUFFIX}.$ENV{PLATFORM}")
-	get_filename_component(QT_BASE_DIR "${Qt6_DIR}/../../.." ABSOLUTE)
 	add_custom_target(installer DEPENDS ${PROJECT_NAME}
 		COMMAND wix.exe build -nologo
 			-arch $ENV{PLATFORM}
@@ -225,7 +220,7 @@ else()
 			-bv WixUIDialogBmp=${CMAKE_SOURCE_DIR}/common/dlgbmp.bmp
 			-bv WixUIBannerBmp=${CMAKE_SOURCE_DIR}/common/banner.bmp
 			-d appicon=${CMAKE_SOURCE_DIR}/appicon.ico
-			-d qt_path=${QT_BASE_DIR}/bin
+			-d qt_path=${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS}
 			-d qt_suffix=$<$<CONFIG:Debug>:d>
 			-d libs_path="${SSL_PATH}"
 			-d updater_path=$<TARGET_FILE:${PROJECT_NAME}>
@@ -235,14 +230,10 @@ else()
 			-o ${MSI_FILE}.msi
 	)
 	if(SIGNCERT)
-		if(CROSSSIGNCERT)
-			target_link_options(${PROJECT_NAME} PRIVATE "/INTEGRITYCHECK")
-		endif()
 		list(APPEND SIGNCMD signtool.exe sign /a /v /s MY /n "${SIGNCERT}" /fd SHA256
 			/du https://installer.id.ee /tr http://timestamp.digicert.com /td SHA256)
 		add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-			COMMAND ${SIGNCMD} "$<$<BOOL:${CROSSSIGNCERT}>:/ph;/ac;${CROSSSIGNCERT}>" $<TARGET_FILE:${PROJECT_NAME}> ${SSL_PATH}/*.dll
-			COMMAND_EXPAND_LISTS
+			COMMAND ${SIGNCMD} $<TARGET_FILE:${PROJECT_NAME}> ${SSL_PATH}/*.dll
 		)
 		add_custom_command(TARGET installer POST_BUILD
 			COMMAND ${SIGNCMD} ${MSI_FILE}.msi
