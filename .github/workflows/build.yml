@@ -49,6 +49,12 @@ jobs:
     - name: Get image version
       id: image
       run: echo "version=$env:ImageVersion" >> $env:GITHUB_OUTPUT
+    - name: Check out vcpkg baseline
+      shell: bash
+      run: |
+        BASELINE=$(jq -r '."builtin-baseline"' vcpkg.json)
+        git -C "$VCPKG_INSTALLATION_ROOT" fetch --quiet origin "$BASELINE"
+        git -C "$VCPKG_INSTALLATION_ROOT" reset --quiet --hard "$BASELINE"
     - name: Cache vcpkg and WiX
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
