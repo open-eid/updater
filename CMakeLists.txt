@@ -48,6 +48,7 @@ if( APPLE )
 		COMMAND echo "}" >> module.modulemap
 		COMMENT "Generating config.h"
 	)
+	add_custom_target(config DEPENDS config.h)
 	set(SWIFT_FLAGS xcrun --sdk macosx swiftc -I ${CMAKE_CURRENT_BINARY_DIR})
 	if(CMAKE_BUILD_TYPE STREQUAL "Debug")
 		list(APPEND SWIFT_FLAGS -g)
@@ -68,6 +69,7 @@ if( APPLE )
 			${SWIFTMOD_DIR}/arm64-apple-macos.swiftmodule
 			${SWIFTMOD_DIR}/x86_64-apple-macos.swiftmodule
 		DEPENDS
+			config
 			config.h
 			prefPane/AdvancedWindowController.swift
 			prefPane/VerifiedPackageInstaller.swift
@@ -112,6 +114,22 @@ if( APPLE )
 			${CMAKE_CURRENT_SOURCE_DIR}/prefPane/main.swift
 		COMMAND lipo -create id-updater-helper_arm64 id-updater-helper_x86_64 -output id-updater-helper
 	)
+
+	enable_testing()
+	add_custom_command(OUTPUT update-tests
+		DEPENDS
+			config
+			config.h
+			prefPane/update.swift
+			tests/UpdateTests.swift
+		COMMENT "Build update-tests"
+		COMMAND ${SWIFT_FLAGS} -target ${CMAKE_HOST_SYSTEM_PROCESSOR}-apple-macosx${CMAKE_OSX_DEPLOYMENT_TARGET} -parse-as-library
+			-o update-tests
+			${CMAKE_CURRENT_SOURCE_DIR}/prefPane/update.swift
+			${CMAKE_CURRENT_SOURCE_DIR}/tests/UpdateTests.swift
+	)
+	add_custom_target(unittests ALL DEPENDS update-tests)
+	add_test(NAME update COMMAND ${CMAKE_CURRENT_BINARY_DIR}/update-tests)
 
 	add_custom_command( OUTPUT ID_updater.nib
 		COMMAND ibtool --errors --warnings --notices --output-format human-readable-text

@@ -29,7 +29,7 @@
 "Failed to verify signature" = "Failed to verify signature";
 
 /* No comment provided by engineer. */
-"File not found" = "File not found";
+"File not found" = "Faili ei leitud";
 
 /* No comment provided by engineer. */
 "Firefox browser extension (Web-eID)" = "Firefox browser extension (Web-eID)";
@@ -71,7 +71,16 @@
 "Safari browser extension (Web-eID)" = "Safari browser extension (Web-eID)";
 
 /* No comment provided by engineer. */
+"The configuration file date is later than the current date. Check your computer's date and time." = "Konfiguratsioonifaili kuupäev on hilisem kui praegune kuupäev. Kontrolli arvuti kuupäeva ja kellaaega.";
+
+/* No comment provided by engineer. */
 "The configuration file located on the server cannot be validated." = "Serveris olev konfiguratsioonifail ei valideeru.";
+
+/* No comment provided by engineer. */
+"The configuration file located on the server is invalid." = "Serveris olev konfiguratsioonifail on vigane.";
+
+/* No comment provided by engineer. */
+"The configuration file or its signature is too large." = "Konfiguratsioonifail või selle allkiri on liiga suur.";
 
 /* No comment provided by engineer. */
 "Update available" = "Uuendus on saadaval";
