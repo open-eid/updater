@@ -11,6 +11,7 @@ import config
     case invalidSignature = 1000
     case dateLaterThanCurrent = 1001
     case fileNotFound = 1002
+    case serialLowerThanBundled = 1003
     case jsonError = 1004
 }
 
@@ -28,14 +29,6 @@ open class Update: NSObject, URLSessionDelegate {
     private let url: URL
     private let key: SecKey
     private let algorithm: SecKeyAlgorithm
-    private let decoder = {
-        let df = DateFormatter()
-        df.dateFormat = "yyyyMMddHHmmss'Z'"
-        df.timeZone = TimeZone(secondsFromGMT: 0)
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .formatted(df)
-        return decoder
-    }()
 
     @objc
     public init?(delegate: UpdateDelegate?) {
@@ -142,15 +135,9 @@ open class Update: NSObject, URLSessionDelegate {
         }
         let config: Config
         do {
-            config = try decoder.decode(Config.self, from: data)
+            config = try Config(from: data)
         } catch {
-            NSLog("Failed to parse json: \(error)")
-            delegate?.didFinish(UpdateError.jsonError)
-            return
-        }
-        guard config.metaInfo.DATE < Date() else {
-            NSLog("Failed to parse json: \(config.metaInfo.DATE) < \(Date())")
-            delegate?.didFinish(UpdateError.dateLaterThanCurrent)
+            delegate?.didFinish(error)
             return
         }
 
@@ -242,5 +229,27 @@ struct Config: Decodable {
         case osxMessage = "OSX-MESSAGE"
         case updaterMessageURL = "UPDATER-MESSAGE-URL"
         case certBundle = "CERT-BUNDLE"
+    }
+
+    init(from data: Data) throws {
+        let df = DateFormatter()
+        df.dateFormat = "yyyyMMddHHmmss'Z'"
+        df.timeZone = TimeZone(secondsFromGMT: 0)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .formatted(df)
+        do {
+            self = try decoder.decode(Config.self, from: data)
+        } catch {
+            NSLog("Failed to parse json: \(error)")
+            throw UpdateError.jsonError
+        }
+        guard metaInfo.DATE < Date() else {
+            NSLog("Config date \(metaInfo.DATE) is later than \(Date())")
+            throw UpdateError.dateLaterThanCurrent
+        }
+        guard metaInfo.SERIAL >= Int(CONFIG_SERIAL) else {
+            NSLog("Config serial \(metaInfo.SERIAL) is lower than bundled \(CONFIG_SERIAL)")
+            throw UpdateError.serialLowerThanBundled
+        }
     }
 }
