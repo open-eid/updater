@@ -5,6 +5,7 @@
 
 #include "idupdater.h"
 #include "ScheduledUpdateTask.h"
+#include "Utils.h"
 
 #include "common/Common.h"
 
@@ -92,7 +93,8 @@ bool Application::execute(const QStringList &arguments)
 {
 	// http://www.codeproject.com/KB/vista-security/interaction-in-vista.aspx
 	qDebug() << "ProcessStarter begin";
-	QString command = QDir::toNativeSeparators(applicationFilePath()) + ' ' + arguments.join(' ');
+	QString program = QDir::toNativeSeparators(applicationFilePath());
+	QString command = u'"' + program + u"\" "_s + arguments.join(u' ');
 	qDebug() << "command:" << command;
 
 	PWTS_SESSION_INFOW sessionInfo {};
@@ -101,6 +103,7 @@ bool Application::execute(const QStringList &arguments)
 	qDebug() << "WTSEnumerateSessionsW" << ret << GetLastError();
 	if(!ret)
 		return false;
+	auto sessions = make_unique_ptr<WTSFreeMemory>(sessionInfo);
 
 	DWORD sessionId = 0;
 	for(const auto &session: std::span(sessionInfo, count))
@@ -111,7 +114,6 @@ bool Application::execute(const QStringList &arguments)
 			break;
 		}
 	}
-	WTSFreeMemory(sessionInfo);
 	qDebug() << "Active session ID " << sessionId;
 
 	HANDLE currentToken {};
@@ -131,20 +133,28 @@ bool Application::execute(const QStringList &arguments)
 	qDebug() << "primaryToken handle" << primaryToken;
 	if(!primaryToken)
 		return false;
+	auto primary = make_unique_ptr<CloseHandle>(primaryToken);
 
 	void *environment {};
 	ret = CreateEnvironmentBlock(&environment, primaryToken, true);
 	qDebug() << "CreateEnvironmentBlock" << environment << ret <<  GetLastError();
+	if(!ret)
+		return false;
+	auto env = make_unique_ptr<DestroyEnvironmentBlock>(environment);
 
 	qDebug() << "creating as user";
 	STARTUPINFO StartupInfo { sizeof(StartupInfo) };
 	PROCESS_INFORMATION processInfo {};
-	ret = CreateProcessAsUserW(primaryToken, nullptr, LPWSTR(command.utf16()),
+	ret = CreateProcessAsUserW(primaryToken, LPCWSTR(program.utf16()), LPWSTR(command.data()),
 		 nullptr, nullptr, false, CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
 		environment, nullptr, &StartupInfo, &processInfo);
-	CloseHandle(primaryToken);
-
 	qDebug() << "CreateProcessAsUserW" << ret << "err" << GetLastError();
+	if(ret)
+	{
+		CloseHandle(processInfo.hThread);
+		CloseHandle(processInfo.hProcess);
+	}
+
 	qDebug() << "ProcessStarter end";
 	return ret;
 }

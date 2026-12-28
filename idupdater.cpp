@@ -3,6 +3,8 @@
 
 #include "idupdater.h"
 
+#include "Utils.h"
+
 #include "common/Common.h"
 #include "common/Configuration.h"
 
@@ -15,7 +17,6 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QSettings>
-#include <QScopedPointer>
 #include <QSslCertificate>
 #include <QUrl>
 #include <QVersionNumber>
@@ -251,33 +252,26 @@ bool idupdater::verifyPackage(const QString &filePath) const
 		CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED, CERT_QUERY_FORMAT_FLAG_BINARY,
 		0, nullptr, nullptr, nullptr, &store, &msg, nullptr))
 		return false;
+	auto storeGuard = make_unique_ptr<[](HCERTSTORE s) { CertCloseStore(s, 0); }>(store);
+	auto msgGuard = make_unique_ptr<CryptMsgClose>(msg);
 
 	DWORD infoSize = 0;
 	if(!CryptMsgGetParam(msg, CMSG_SIGNER_CERT_INFO_PARAM, 0, nullptr, &infoSize))
-	{
-		CryptMsgClose(msg);
-		CertCloseStore(store, 0);
 		return false;
-	}
 
-	QScopedPointer<CERT_INFO,QScopedPointerPodDeleter> info(PCERT_INFO(std::malloc(infoSize)));
-	if(!CryptMsgGetParam(msg, CMSG_SIGNER_CERT_INFO_PARAM, 0, info.data(), &infoSize))
-	{
-		CryptMsgClose(msg);
-		CertCloseStore(store, 0);
+	auto info = std::make_unique_for_overwrite<std::byte[]>(infoSize);
+	if(!CryptMsgGetParam(msg, CMSG_SIGNER_CERT_INFO_PARAM, 0, info.get(), &infoSize))
 		return false;
-	}
-	CryptMsgClose(msg);
+	msgGuard.reset();
 
-	PCCERT_CONTEXT certContext = CertFindCertificateInStore(store,
-		X509_ASN_ENCODING, 0, CERT_FIND_SUBJECT_CERT, info.data(), nullptr);
-	CertCloseStore(store, 0);
+	auto certContext = make_unique_ptr<CertFreeCertificateContext>(CertFindCertificateInStore(store,
+		X509_ASN_ENCODING, 0, CERT_FIND_SUBJECT_CERT, info.get(), nullptr));
+	storeGuard.reset();
 	if(!certContext)
 		return false;
 
 	QSslCertificate cert(QByteArray::fromRawData(
 		(const char*)certContext->pbCertEncoded, certContext->cbCertEncoded ), QSsl::Der);
-	CertFreeCertificateContext(certContext);
 
 	if(!trusted.contains(cert))
 		return false;
