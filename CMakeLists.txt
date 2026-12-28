@@ -23,6 +23,7 @@ set_env( SIGNCERT "" CACHE STRING "Common name of certificate to used sign binar
 string(REPLACE ".json" ".ecpub" PUB_URL ${CONFIG_URL})
 message("Fetching pub key: ${PUB_URL}")
 file(DOWNLOAD ${PUB_URL} ${CMAKE_CURRENT_BINARY_DIR}/config.ecpub)
+file(DOWNLOAD ${CONFIG_URL} ${CMAKE_CURRENT_BINARY_DIR}/config.json)
 
 if( APPLE )
 	execute_process(
@@ -30,10 +31,13 @@ if( APPLE )
 		OUTPUT_VARIABLE MACOSX_SDK_PATH
 		OUTPUT_STRIP_TRAILING_WHITESPACE
 	)
+	file(READ ${CMAKE_CURRENT_BINARY_DIR}/config.json CONFIG_JSON)
+	string(JSON CONFIG_SERIAL GET "${CONFIG_JSON}" META-INF SERIAL)
 	add_custom_command(OUTPUT config.h
 		BYPRODUCTS module.modulemap
 		COMMAND xxd -i config.ecpub config.h
 		COMMAND echo "\\\#define CONFIG_URL \\\"${CONFIG_URL}\\\"" >> config.h
+		COMMAND echo "\\\#define CONFIG_SERIAL ${CONFIG_SERIAL}" >> config.h
 		COMMAND echo "module config [system] {" > module.modulemap
 		COMMAND echo "	private header \\\"config.h\\\"" >> module.modulemap
 		COMMAND echo "	export *" >> module.modulemap
@@ -168,7 +172,6 @@ else()
 	if(NOT EXISTS ${CMAKE_SOURCE_DIR}/common/CMakeLists.txt)
 		message(FATAL_ERROR "common submodule directory empty, did you 'git clone --recursive'?")
 	endif()
-	file(DOWNLOAD ${CONFIG_URL} ${CMAKE_CURRENT_BINARY_DIR}/config.json)
 	string(REPLACE ".json" ".ecc" ECC_URL ${CONFIG_URL})
 	file(DOWNLOAD ${ECC_URL} ${CMAKE_CURRENT_BINARY_DIR}/config.ecc)
 	set(CONFIG_DIR ${CMAKE_CURRENT_BINARY_DIR})

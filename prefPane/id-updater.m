@@ -128,6 +128,10 @@
                 self.infoLabel.stringValue = NSLocalizedString(@"File not found", nil);
                 break;
 
+            case UpdateErrorSerialLowerThanBundled:
+                self.infoLabel.stringValue = NSLocalizedString(@"Your computer's configuration file is later than the server has.", nil);
+                break;
+
             default:
                 self.infoLabel.stringValue = error.localizedDescription;
                 break;
