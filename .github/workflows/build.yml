@@ -41,21 +41,25 @@ jobs:
     env:
       VER_SUFFIX: .VS${{ matrix.vcver }}
     steps:
-    - name: Checkout
+    - &Checkout
+      name: Checkout
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         submodules: recursive
         persist-credentials: false
-    - name: Get image version
+    - &ImageVersion
+      name: Get image version
       id: image
       run: echo "version=$env:ImageVersion" >> $env:GITHUB_OUTPUT
-    - name: Check out vcpkg baseline
+    - &VcpkgBaseline
+      name: Check out vcpkg baseline
       shell: bash
       run: |
         BASELINE=$(jq -r '."builtin-baseline"' vcpkg.json)
         git -C "$VCPKG_INSTALLATION_ROOT" fetch --quiet origin "$BASELINE"
         git -C "$VCPKG_INSTALLATION_ROOT" reset --quiet --hard "$BASELINE"
-    - name: Cache vcpkg and WiX
+    - &Cache
+      name: Cache vcpkg and WiX
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
@@ -63,13 +67,14 @@ jobs:
           ~/.dotnet/tools
           ~/.wix
         key: vcpkg-${{ matrix.vcver }}-${{ matrix.platform }}-${{ steps.image.outputs.version }}-${{ hashFiles('vcpkg.json') }}-wix-7.0.1
-    - name: Install Qt
+    - &InstallQt
+      name: Install Qt
       uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
       with:
         version: 6.12.1
         arch: ${{ matrix.platform == 'arm64' && 'win64_msvc2022_arm64_cross_compiled' || 'win64_msvc2022_64' }}
         cache: true
-        aqtsource: git+https://github.com/miurahr/aqtinstall.git@16db45a70b5905ad596941b223469bc86a56901e
+        aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
     - name: Install WiX
       run: |
         dotnet tool install -g wix --version 7.0.1
@@ -92,3 +97,54 @@ jobs:
       with:
         name: msi_${{ matrix.vcver }}_${{ matrix.platform }}
         path: build/*.msi
+  codeql:
+    name: Run CodeQL tests
+    if: github.repository == 'open-eid/updater'
+    runs-on: windows-2022
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      matrix:
+        vcver: [143]
+        platform: [x64]
+    steps:
+    - *Checkout
+    - *ImageVersion
+    - *VcpkgBaseline
+    - *Cache
+    - *InstallQt
+    - name: Initialize CodeQL
+      uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+      with:
+        languages: cpp
+        build-mode: manual
+        queries: +security-and-quality
+    - name: Build
+      shell: cmd
+      env:
+        VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/vcpkg_cache,readwrite
+      run: |
+        for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -find VC\Auxiliary\Build\vcvarsall.bat`) do call "%%i" amd64
+        cmake -A x64 -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo ^
+          -DCMAKE_TOOLCHAIN_FILE=%VCPKG_INSTALLATION_ROOT%/scripts/buildsystems/vcpkg.cmake ^
+          -DVCPKG_TARGET_TRIPLET=x64-windows
+        cmake --build build
+    - name: Perform CodeQL Analysis
+      uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+      with:
+        upload: False
+        output: sarif-results
+    - name: Filter results
+      uses: advanced-security/filter-sarif@2da736ff05ef065cb2894ac6892e47b5eac2c3c0 # v1.1
+      with:
+        patterns: |
+          -build/**
+          -**:cpp/poorly-documented-function
+        input: sarif-results/cpp.sarif
+        output: sarif-results/cpp.sarif
+    - name: Upload results
+      uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+      with:
+        sarif_file: sarif-results/cpp.sarif
