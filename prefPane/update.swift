@@ -7,12 +7,31 @@ import CryptoTokenKit
 import config
 #endif
 
-@objc public enum UpdateError: Int, Error {
+@objc public enum UpdateError: Int, LocalizedError {
     case invalidSignature = 1000
     case dateLaterThanCurrent = 1001
     case fileNotFound = 1002
     case serialLowerThanBundled = 1003
     case jsonError = 1004
+    case fileTooLarge = 1005
+
+    public var errorDescription: String? {
+        let bundle = Update.localizedBundle
+        switch self {
+        case .invalidSignature:
+            return String(localized: "The configuration file located on the server cannot be validated.", bundle: bundle)
+        case .dateLaterThanCurrent:
+            return String(localized: "The configuration file date is later than the current date. Check your computer's date and time.", bundle: bundle)
+        case .fileNotFound:
+            return String(localized: "File not found", bundle: bundle)
+        case .serialLowerThanBundled:
+            return String(localized: "Your computer's configuration file is later than the server has.", bundle: bundle)
+        case .jsonError:
+            return String(localized: "The configuration file located on the server is invalid.", bundle: bundle)
+        case .fileTooLarge:
+            return String(localized: "The configuration file or its signature is too large.", bundle: bundle)
+        }
+    }
 }
 
 @objc public protocol UpdateDelegate: AnyObject {
@@ -28,7 +47,16 @@ open class Update: NSObject, URLSessionDelegate {
 
     private let url: URL
     private let key: SecKey
-    private let algorithm: SecKeyAlgorithm
+    private static let maxConfigSize = 1024 * 1024
+    private static let maxMessageSize = 256 * 1024
+
+    @objc public static var localizedBundle: Bundle {
+        let bundle = Bundle(for: Update.self)
+        let languages = UserDefaults.standard.stringArray(forKey: "AppleLanguages")
+        let preferred = Bundle.preferredLocalizations(from: bundle.localizations, forPreferences: languages)
+        return preferred.first.flatMap { bundle.url(forResource: $0, withExtension: "lproj") }
+            .flatMap(Bundle.init(url:)) ?? bundle
+    }
 
     @objc
     public init?(delegate: UpdateDelegate?) {
@@ -38,10 +66,20 @@ open class Update: NSObject, URLSessionDelegate {
         let pem = withUnsafeBytes(of: config_ecpub) {
             String(decoding: $0.bindMemory(to: UInt8.self), as: UTF8.self)
         }
-        let keyData = Data(base64Encoded: pem
+        guard let key = Update.publicKey(pem: pem) else {
+            return nil
+        }
+        self.delegate = delegate
+        self.key = key
+        self.url = url.deletingLastPathComponent()
+    }
+
+    static func publicKey(pem: String) -> SecKey? {
+        let base64 = pem
             .replacingOccurrences(of: "-----BEGIN PUBLIC KEY-----", with: "")
-            .replacingOccurrences(of: "-----END PUBLIC KEY-----", with: ""), options: .ignoreUnknownCharacters)!
-        guard let record = TKBERTLVRecord(from: keyData),
+            .replacingOccurrences(of: "-----END PUBLIC KEY-----", with: "")
+        guard let keyData = Data(base64Encoded: base64, options: .ignoreUnknownCharacters),
+              let record = TKBERTLVRecord(from: keyData),
               let eckey = TKBERTLVRecord
             .sequenceOfRecords(from: record.value)?
             .first(where: { $0.tag == 0x03 })?
@@ -58,23 +96,14 @@ open class Update: NSObject, URLSessionDelegate {
             NSLog("Failed to create key: \(String(describing: err))")
             return nil
         }
-        guard let attributes = SecKeyCopyAttributes(key) as? [CFString: Any],
-            let keySize = attributes[kSecAttrKeySizeInBits] as? Int else {
-            NSLog("Failed to get key size")
-            return nil
-        }
-        self.delegate = delegate
-        self.key = key
-        self.url = url.deletingLastPathComponent()
-        switch keySize {
-        case 256: algorithm = .ecdsaSignatureMessageX962SHA256
-        case 384: algorithm = .ecdsaSignatureMessageX962SHA384
-        default:  algorithm = .ecdsaSignatureMessageX962SHA512
-        }
+        return key
     }
 
-    func checkCertificatePinning(_ challenge: URLAuthenticationChallenge) -> Bool {
-        guard let serverTrust = challenge.protectionSpace.serverTrust else { return false }
+    static func isNewer(_ available: String, than installed: String?) -> Bool {
+        available.compare(installed ?? "", options: .numeric) == .orderedDescending
+    }
+
+    func checkCertificatePinning(_ serverTrust: SecTrust) -> Bool {
         var error: CFError?
         if !SecTrustEvaluateWithError(serverTrust, &error) {
             NSLog("SecTrustEvaluateWithError \(String(describing: error))")
@@ -98,27 +127,40 @@ open class Update: NSObject, URLSessionDelegate {
             do {
                 var request = URLRequest(url: url.appendingPathComponent("config.ecc"), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
                 request.addValue(userAgent(diagnostics: true), forHTTPHeaderField: "User-Agent")
-                var (data, response) = try await URLSession.shared.data(for: request)
-                guard let httpResponse = response as? HTTPURLResponse,
-                      httpResponse.statusCode == 200,
-                      !data.isEmpty else {
-                    self.delegate?.didFinish(UpdateError.fileNotFound)
-                    return
-                }
-                guard let signature = Data(base64Encoded: data, options: .ignoreUnknownCharacters) else {
-                    NSLog("Invalid signature encoding")
-                    self.delegate?.didFinish(UpdateError.invalidSignature)
-                    return
-                }
+                let signature = try await URLSession.shared.dataIfOK(for: request, maxSize: Update.maxConfigSize)
                 request.url = url.appendingPathComponent("config.json")
-                (data, response) = try await URLSession.shared.data(for: request)
-                guard let httpResponse = response as? HTTPURLResponse,
-                      httpResponse.statusCode == 200,
-                      !data.isEmpty else {
-                    self.delegate?.didFinish(UpdateError.fileNotFound)
-                    return
+                let json = try await URLSession.shared.dataIfOK(for: request, maxSize: Update.maxConfigSize)
+
+                let config = try Config(from: json, signature: signature, key: key)
+                NSLog("Config: \(config.metaInfo.SERIAL) \(config.metaInfo.URL) \(config.metaInfo.DATE)")
+                certBundle = config.certBundle
+
+                NSLog("Remote version: \(config.osxLatest) base version: \(baseVersion ?? "nil")")
+                if Update.isNewer(config.osxLatest, than: baseVersion) {
+                    delegate?.updateAvailable(config.osxLatest, filename: config.osxDownload)
                 }
-                await self.receivedData(data: data, signature: signature)
+
+                if let messageURL = config.updaterMessageURL {
+                    do {
+                        var request = URLRequest(url: messageURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+                        request.addValue(userAgent(diagnostics: false), forHTTPHeaderField: "User-Agent")
+                        let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+                        let data = try await session.dataIfOK(for: request, maxSize: Update.maxMessageSize)
+                        if let message = String(data: data, encoding: .utf8) {
+                            self.delegate?.message(message)
+                        }
+                    } catch {
+                        NSLog("Failed to fetch message \(error)")
+                    }
+                }
+
+                if let message = config.osxMessage {
+                    NSLog("Message: \(message)", message)
+                    delegate?.message(message)
+                }
+                delegate?.didFinish(nil)
+            } catch let error as UpdateError {
+                self.delegate?.didFinish(error)
             } catch {
                 NSLog("Failed to fetch file \(error)")
                 self.delegate?.didFinish(UpdateError.fileNotFound)
@@ -126,56 +168,11 @@ open class Update: NSObject, URLSessionDelegate {
         }
     }
 
-    private func receivedData(data: Data, signature: Data) async {
-        var error: Unmanaged<CFError>?
-        guard SecKeyVerifySignature(key, algorithm, data as CFData, signature as CFData, &error) else {
-            NSLog("Verify error: \(error?.takeRetainedValue() as Error?)")
-            delegate?.didFinish(UpdateError.invalidSignature)
-            return
-        }
-        let config: Config
-        do {
-            config = try Config(from: data)
-        } catch {
-            delegate?.didFinish(error)
-            return
-        }
-
-        NSLog("Config: \(config.metaInfo.SERIAL) \(config.metaInfo.URL) \(config.metaInfo.DATE)")
-        certBundle = config.certBundle
-
-        NSLog("Remote version: \(config.osxLatest) base version: \(baseVersion ?? "nil")")
-        if config.osxLatest.compare(baseVersion ?? "", options: .numeric) == .orderedDescending {
-            delegate?.updateAvailable(config.osxLatest, filename: config.osxDownload)
-        }
-
-        if let messageURL = config.updaterMessageURL {
-            do {
-                var request = URLRequest(url: messageURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
-                request.addValue(userAgent(diagnostics: false), forHTTPHeaderField: "User-Agent")
-                let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
-                let (data, response) = try await session.data(for: request)
-                if let httpResponse = response as? HTTPURLResponse,
-                   httpResponse.statusCode == 200,
-                   let message = String(data: data, encoding: .utf8) {
-                    self.delegate?.message(message)
-                }
-            } catch {
-                NSLog("Failed to fetch message \(error)")
-            }
-        }
-
-        if let message = config.osxMessage {
-            NSLog("Message: \(message)", message)
-            delegate?.message(message)
-        }
-        delegate?.didFinish(nil)
-    }
-
     public func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-            checkCertificatePinning(challenge) {
-            completionHandler(.useCredential, URLCredential(trust: challenge.protectionSpace.serverTrust!))
+            let serverTrust = challenge.protectionSpace.serverTrust,
+            checkCertificatePinning(serverTrust) {
+            completionHandler(.useCredential, URLCredential(trust: serverTrust))
         } else {
             completionHandler(.cancelAuthenticationChallenge, nil)
         }
@@ -231,7 +228,26 @@ struct Config: Decodable {
         case certBundle = "CERT-BUNDLE"
     }
 
-    init(from data: Data) throws {
+    init(from data: Data, signature: Data, key: SecKey) throws {
+        guard let signature = Data(base64Encoded: signature, options: .ignoreUnknownCharacters) else {
+            NSLog("Invalid signature encoding")
+            throw UpdateError.invalidSignature
+        }
+        guard let attributes = SecKeyCopyAttributes(key) as? [CFString: Any],
+              let keySize = attributes[kSecAttrKeySizeInBits] as? Int else {
+            NSLog("Failed to get key size")
+            throw UpdateError.invalidSignature
+        }
+        let algorithm: SecKeyAlgorithm = switch keySize {
+        case 256: .ecdsaSignatureMessageX962SHA256
+        case 384: .ecdsaSignatureMessageX962SHA384
+        default:  .ecdsaSignatureMessageX962SHA512
+        }
+        var error: Unmanaged<CFError>?
+        guard SecKeyVerifySignature(key, algorithm, data as CFData, signature as CFData, &error) else {
+            NSLog("Verify error: \(error?.takeRetainedValue() as Error?)")
+            throw UpdateError.invalidSignature
+        }
         let df = DateFormatter()
         df.dateFormat = "yyyyMMddHHmmss'Z'"
         df.timeZone = TimeZone(secondsFromGMT: 0)
@@ -251,5 +267,29 @@ struct Config: Decodable {
             NSLog("Config serial \(metaInfo.SERIAL) is lower than bundled \(CONFIG_SERIAL)")
             throw UpdateError.serialLowerThanBundled
         }
+    }
+}
+
+extension URLSession {
+    func dataIfOK(for request: URLRequest, maxSize: Int) async throws -> Data {
+        let (bytes, response) = try await bytes(for: request)
+        defer { bytes.task.cancel() }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw UpdateError.fileNotFound
+        }
+        guard response.expectedContentLength <= maxSize else {
+            throw UpdateError.fileTooLarge
+        }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < maxSize else {
+                throw UpdateError.fileTooLarge
+            }
+            data.append(byte)
+        }
+        guard !data.isEmpty else {
+            throw UpdateError.fileNotFound
+        }
+        return data
     }
 }

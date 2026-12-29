@@ -68,7 +68,16 @@
 "Safari browser extension (Web-eID)" = "Safari browser extension (Web-eID)";
 
 /* No comment provided by engineer. */
+"The configuration file date is later than the current date. Check your computer's date and time." = "The configuration file date is later than the current date. Check your computer's date and time.";
+
+/* No comment provided by engineer. */
 "The configuration file located on the server cannot be validated." = "The configuration file located on the server cannot be validated.";
+
+/* No comment provided by engineer. */
+"The configuration file located on the server is invalid." = "The configuration file located on the server is invalid.";
+
+/* No comment provided by engineer. */
+"The configuration file or its signature is too large." = "The configuration file or its signature is too large.";
 
 /* No comment provided by engineer. */
 "Update available" = "Update available";

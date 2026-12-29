@@ -39,13 +39,7 @@
     NSDictionary *schedule = [NSDictionary dictionaryWithContentsOfURL:url error:nil];
     self.autoUpdate.state = schedule != nil;
 
-    bundlelang = self.bundle;
-    NSArray *languages = [[NSUserDefaults standardUserDefaults] objectForKey:@"AppleLanguages"];
-    NSLog(@"Languages %@", languages);
-    if([@"et" isEqualToString:languages[0]]) {
-        NSLog(@"Estonian %@", [self.bundle pathForResource:languages[0] ofType:@"lproj"]);
-        bundlelang = [NSBundle bundleWithPath:[self.bundle pathForResource:languages[0] ofType:@"lproj"]];
-    }
+    bundlelang = Update.localizedBundle;
 
     df = [[NSDateFormatter alloc] init];
     df.dateFormat = @"yyyy-MM-dd HH:mm:ss";
@@ -119,23 +113,7 @@
         return;
     }
     dispatch_sync(dispatch_get_main_queue(), ^{
-        switch (error.code) {
-            case UpdateErrorInvalidSignature:
-                self.infoLabel.stringValue = NSLocalizedString(@"The configuration file located on the server cannot be validated.", nil);
-                break;
-
-            case UpdateErrorFileNotFound:
-                self.infoLabel.stringValue = NSLocalizedString(@"File not found", nil);
-                break;
-
-            case UpdateErrorSerialLowerThanBundled:
-                self.infoLabel.stringValue = NSLocalizedString(@"Your computer's configuration file is later than the server has.", nil);
-                break;
-
-            default:
-                self.infoLabel.stringValue = error.localizedDescription;
-                break;
-        }
+        self.infoLabel.stringValue = error.localizedDescription;
     });
 }
 

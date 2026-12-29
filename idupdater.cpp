@@ -26,6 +26,10 @@
 
 using namespace Qt::StringLiterals;
 
+namespace {
+	constexpr qint64 MAX_MESSAGE_SIZE = 256 * 1024;
+}
+
 idupdaterui::idupdaterui( const QString &version, idupdater *parent )
 {
 	setupUi( this );
@@ -144,7 +148,7 @@ void idupdater::finished(bool /*changed*/, const QString &err)
 		auto copy = request;
 		copy.setSslConfiguration(ssl);
 		copy.setUrl(obj.value("UPDATER-MESSAGE-URL"_L1).toString());
-		QNetworkReply *reply = get(copy);
+		QNetworkReply *reply = Common::limitedGet(this, copy, MAX_MESSAGE_SIZE);
 		connect(reply, &QNetworkReply::finished, this, [this, reply]{
 			if(reply->error() == QNetworkReply::NoError)
 				emit message(reply->readAll());

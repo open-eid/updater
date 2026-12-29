@@ -25,6 +25,10 @@ jobs:
       run: |
         cmake -S . -B build -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DCMAKE_BUILD_TYPE=RelWithDebInfo
         cmake --build build --target pkgbuild
+    - name: Test
+      run: |
+        cmake --build build --target unittests
+        ctest --test-dir build --output-on-failure
     - name: Archive artifacts
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
