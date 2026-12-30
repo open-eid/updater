@@ -16,7 +16,7 @@ public:
 		REMOVED = 4
 	};
 	ScheduledUpdateTask();
-	~ScheduledUpdateTask();
+	~ScheduledUpdateTask() noexcept;
 	bool configure(Interval interval);
 	int status() const;
 	bool remove();
