@@ -39,7 +39,7 @@ Application::Application( int &argc, char **argv )
 	: QApplication(argc, argv)
 {
 	log.setFileName(QDir::tempPath() + u"/id-updater.log"_s);
-	if( log.exists() && log.open( QFile::WriteOnly|QFile::Append ) )
+	if(log.exists() && log.open(QFile::WriteOnly|(log.size() >= 5LL * 1024 * 1024 ? QFile::Truncate : QFile::Append)))
 		qInstallMessageHandler( msgHandler );
 
 	auto *qt = new QTranslator(this);
