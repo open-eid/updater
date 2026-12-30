@@ -24,12 +24,60 @@
 #include <userenv.h>
 #include <wtsapi32.h>
 
+#include <algorithm>
 #include <span>
+#include <string_view>
 
 using namespace Qt::StringLiterals;
 
+static QString language()
+{
+	return QLocale().uiLanguages().first().contains("et"_L1, Qt::CaseInsensitive) ? u"et"_s : u"en"_s;
+}
+
+static bool hasVisibleDesktop()
+{
+	USEROBJECTFLAGS flags {};
+	return GetUserObjectInformationW(GetProcessWindowStation(), UOI_FLAGS, &flags, sizeof(flags), nullptr) &&
+		(flags.dwFlags & WSF_VISIBLE);
+}
+
 int main( int argc, char *argv[] )
 {
+	auto has = [args = std::span(argv, size_t(argc)).subspan(1)](std::string_view option) {
+		return std::ranges::any_of(args, [option](std::string_view arg) { return arg == option; });
+	};
+	if(has("-help") || has("-?") || has("/?"))
+		return Application(argc, argv).run();
+	// The installer runs the schedule options as SYSTEM without a desktop, so keep the GUI stack out
+	if(has("-status"))
+		return ScheduledUpdateTask().status();
+	ScheduledUpdateTask::Interval interval = ScheduledUpdateTask::UNKNOWN;
+	if(has("-daily"))
+		interval = ScheduledUpdateTask::DAILY;
+	else if(has("-weekly"))
+		interval = ScheduledUpdateTask::WEEKLY;
+	else if(has("-monthly"))
+		interval = ScheduledUpdateTask::MONTHLY;
+	else if(has("-remove"))
+		interval = ScheduledUpdateTask::REMOVED;
+	if(interval != ScheduledUpdateTask::UNKNOWN)
+	{
+		if(ScheduledUpdateTask task; interval == ScheduledUpdateTask::REMOVED ? task.remove() : task.configure(interval))
+			return 0;
+		if(hasVisibleDesktop())
+		{
+			static const char *msg = QT_TRANSLATE_NOOP("Application",
+				"Failed to set schedule, check permissions. Try again with administrator permissions.");
+			QTranslator t;
+			void(t.load(":/idupdater_%1.qm"_L1.arg(language())));
+			QString text = t.translate("Application", msg);
+			if(text.isEmpty())
+				text = QString::fromLatin1(msg);
+			MessageBoxW(nullptr, LPCWSTR(text.utf16()), L"ID Updater", MB_OK|MB_ICONWARNING);
+		}
+		return 1;
+	}
 	return Application( argc, argv ).run();
 }
 
@@ -44,12 +92,7 @@ Application::Application( int &argc, char **argv )
 
 	auto *qt = new QTranslator(this);
 	auto *t = new QTranslator(this);
-	QString lang;
-	auto languages = QLocale().uiLanguages().first();
-	if(languages.contains("et"_L1, Qt::CaseInsensitive))
-		lang = u"et"_s;
-	else
-		lang = u"en"_s;
+	QString lang = language();
 	void(qt->load(":/qtbase_%1.qm"_L1.arg(lang)));
 	void(t->load(":/idupdater_%1.qm"_L1.arg(lang)));
 	installTranslator( qt );
@@ -70,22 +113,6 @@ Application::~Application()
 {
 	qDebug() << "Application is quiting";
 	qInstallMessageHandler(nullptr);
-}
-
-int Application::confTask(const QStringList &args)
-{
-	ScheduledUpdateTask task;
-	if(args.contains("-status"_L1))
-		return task.status();
-	if(args.contains("-daily"_L1))
-		return task.configure(ScheduledUpdateTask::DAILY);
-	if(args.contains("-weekly"_L1))
-		return task.configure(ScheduledUpdateTask::WEEKLY);
-	if(args.contains("-monthly"_L1))
-		return task.configure(ScheduledUpdateTask::MONTHLY);
-	if(args.contains("-remove"_L1))
-		task.remove();
-	return true;
 }
 
 bool Application::execute(const QStringList &arguments)
@@ -189,18 +216,6 @@ int Application::run()
 		printHelp();
 		return 0;
 	}
-	if(args.contains("-daily"_L1) || args.contains("-weekly"_L1) || args.contains("-monthly"_L1) || args.contains("-remove"_L1))
-	{
-		int result = confTask( args );
-		if( !result )
-			QMessageBox::warning(nullptr, u"ID Updater"_s,
-				tr("Failed to set schedule, check permissions. Try again with administrator permissions.") );
-		return !result;
-	}
-
-	if(args.contains("-status"_L1))
-		return confTask( args );
-
 	if( args.contains("-task"_L1) )
 	{
 		args.removeAll("-task"_L1);
